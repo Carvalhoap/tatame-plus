@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
 import 'health_emergency_form_screen.dart';
+import 'minor_responsibility_form_screen.dart';
 
 import '../models/document_assignment.dart';
 import '../models/document_enums.dart';
@@ -38,11 +39,80 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
   bool? paidAdvertisingImage;
   bool submitting = false;
   Map<String, dynamic>? healthData;
+  Map<String, dynamic>? minorData;
+
+  bool get isMinorDocument =>
+      widget.document.type == LegalDocumentType.minorResponsibility;
+
+  Widget _minorSummary() {
+    final data = minorData;
+    if (data == null) {
+      return const Text('Preencha o formulário de responsabilidade por menor.');
+    }
+    final people = (data['pickups'] as List<dynamic>)
+        .map((raw) => Map<String, dynamic>.from(raw as Map))
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Confira as escolhas que serão assinadas',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        Text('Nascimento do aluno: ${data['birthDate']}'),
+        Text('Vínculo do responsável: ${data['guardianRelationship']}'),
+        Text('Telefone do responsável: ${data['guardianPhone']}'),
+        Text(
+          data['allowUnaccompanied'] == true
+              ? 'Saída desacompanhada: AUTORIZADA em todos os dias de aula, '
+                    'após o término da atividade, observadas as condições registradas.'
+              : 'Saída desacompanhada: NÃO AUTORIZADA.',
+        ),
+        const Text(
+          'Retirada pelo responsável assinante, observadas as '
+          'restrições comunicadas à academia.',
+        ),
+        if (people.isEmpty)
+          const Text('Nenhuma outra pessoa autorizada foi indicada.'),
+        for (final person in people)
+          Text(
+            'Pessoa autorizada: ${person['name']} | '
+            '${person['relationship']} | ${person['phone']}',
+          ),
+        Text('Restrições e observações: ${data['notes']}'),
+        TextButton(
+          onPressed: submitting ? null : _continueToSigning,
+          child: const Text('Conferir ou corrigir escolhas'),
+        ),
+      ],
+    );
+  }
 
   bool get isHealthDocument =>
       widget.document.type == LegalDocumentType.healthAndEmergency;
 
   Future<void> _continueToSigning() async {
+    if (isMinorDocument) {
+      final result = await Navigator.push<Map<String, dynamic>>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MinorResponsibilityFormScreen(
+            assignment: widget.assignment,
+            initialData: minorData,
+          ),
+        ),
+      );
+      if (!mounted || result == null) {
+        return;
+      }
+      setState(() {
+        minorData = result;
+        accepted = false;
+        strokes.clear();
+        signingStep = true;
+      });
+      return;
+    }
     if (isHealthDocument) {
       final result = await Navigator.push<Map<String, dynamic>>(
         context,
@@ -124,7 +194,11 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
       !isImageAuthorization ||
       (institutionalImage != null && paidAdvertisingImage != null);
 
-  String get acceptanceText => isImageAuthorization
+  String get acceptanceText => isMinorDocument
+      ? 'Declaro que li o documento e confirmo as pessoas autorizadas, '
+            'a decisão sobre saída desacompanhada e as condições registradas '
+            'por meio desta assinatura eletrônica.'
+      : isImageAuthorization
       ? 'Declaro que li o documento e confirmo as escolhas de autorização '
             'e recusa registradas abaixo por meio desta assinatura eletrônica.'
       : baseAcceptanceText;
@@ -244,7 +318,8 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
         !accepted ||
         !hasSignature ||
         !imageChoicesComplete ||
-        (isHealthDocument && healthData == null)) {
+        (isHealthDocument && healthData == null) ||
+        (isMinorDocument && minorData == null)) {
       return;
     }
 
@@ -257,6 +332,7 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
           'versão ${widget.assignment.documentVersion}, '
           'referente a ${widget.assignment.studentName}. '
           '${isImageAuthorization ? '\n\nPublicações institucionais: ${institutionalImage == true ? "AUTORIZO" : "NÃO AUTORIZO"}.\nAnúncios pagos: ${paidAdvertisingImage == true ? "AUTORIZO" : "NÃO AUTORIZO"}.\n\n' : ''}'
+          '${isMinorDocument ? '\nSaída desacompanhada: ${minorData?['allowUnaccompanied'] == true ? "AUTORIZADA após a aula em todos os dias de aula" : "NÃO AUTORIZADA"}.\nConfira as pessoas e condições no resumo antes de confirmar.\n' : ''}'
           'Deseja confirmar?',
         ),
         actions: [
@@ -296,6 +372,7 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
         'accepted': true,
         'signaturePngBase64': base64Encode(png),
         if (isHealthDocument) 'healthData': healthData!,
+        if (isMinorDocument) 'minorData': minorData!,
         if (isImageAuthorization)
           'imageChoices': {
             'institutional': institutionalImage!,
@@ -425,6 +502,7 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
                   const SizedBox(height: 12),
                   if (isImageAuthorization) _imageChoices(),
                   if (isHealthDocument) _healthSummary(),
+                  if (isMinorDocument) _minorSummary(),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: accepted,
@@ -454,7 +532,8 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
                             hasSignature &&
                             !submitting &&
                             imageChoicesComplete &&
-                            (!isHealthDocument || healthData != null)
+                            (!isHealthDocument || healthData != null) &&
+                            (!isMinorDocument || minorData != null)
                         ? _submit
                         : null,
                     icon: submitting

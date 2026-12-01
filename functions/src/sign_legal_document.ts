@@ -24,6 +24,7 @@ interface SignLegalDocumentData {
   signaturePngBase64?: unknown;
   imageChoices?: unknown;
   healthData?: unknown;
+  minorData?: unknown;
 }
 
 interface ImageChoices {
@@ -31,7 +32,27 @@ interface ImageChoices {
   paidAdvertising: boolean;
 }
 
+interface PickupPerson {
+  name: string;
+  relationship: string;
+  phone: string;
+}
+
+interface MinorData {
+  studentFullName: string;
+  birthDate: string;
+  guardianRelationship: string;
+  guardianPhone: string;
+  allowUnaccompanied: boolean;
+  exitScope: string;
+  additionalPickups: boolean;
+  pickups: PickupPerson[];
+  notes: string;
+  confirmed: true;
+}
+
 interface SigningContext {
+  minorData: MinorData | null;
   documentType: string;
   imageChoices: ImageChoices | null;
   healthData: Record<string, string | boolean> | null;
@@ -84,6 +105,145 @@ const healthConsentText =
   "O acesso será limitado às pessoas que necessitem dessas informações " +
   "para essas finalidades e, quando necessário ao atendimento, aos " +
   "profissionais responsáveis pela emergência.";
+
+const minorAcceptanceText =
+  "Declaro que li o documento e confirmo as pessoas autorizadas, " +
+  "a decisão sobre saída desacompanhada e as condições registradas " +
+  "por meio desta assinatura eletrônica.";
+
+function parseMinorData(
+  documentType: string,
+  value: unknown,
+  student: Record<string, unknown>,
+  signerRole: string,
+): MinorData | null {
+  if (documentType !== "minorResponsibility") {
+    if (value !== undefined && value !== null) {
+      throw new HttpsError(
+        "invalid-argument", "Este documento não recebe dados de retirada.",
+      );
+    }
+    return null;
+  }
+  if (signerRole !== "guardian") {
+    throw new HttpsError(
+      "permission-denied", "Este termo exige assinatura do responsável legal.",
+    );
+  }
+  const data = recordValue(value);
+  const allowed = [
+    "birthDate", "guardianRelationship", "guardianPhone",
+    "allowUnaccompanied", "additionalPickups", "pickups", "notes", "confirmed",
+  ];
+  if (Object.keys(data).some((key) => !allowed.includes(key)) ||
+      typeof data.allowUnaccompanied !== "boolean" ||
+      typeof data.additionalPickups !== "boolean" ||
+      data.confirmed !== true) {
+    throw new HttpsError(
+      "invalid-argument", "Confira as escolhas de retirada e saída do aluno.",
+    );
+  }
+  const text = (
+    raw: unknown, label: string, max: number, required = true,
+  ): string => {
+    if (typeof raw !== "string" || raw.length > max ||
+        (required && raw.trim().length === 0) ||
+        Array.from(raw).some((char) => {
+          const code = char.charCodeAt(0);
+          return (code < 32 && code !== 9 && code !== 10 && code !== 13) ||
+            code === 127;
+        })) {
+      throw new HttpsError("invalid-argument", `Confira o campo ${label}.`);
+    }
+    return raw.trim();
+  };
+  const phone = (raw: unknown): string => {
+    const result = text(raw, "telefone com DDD", 30);
+    if (!/^\d{8,15}$/.test(result.replace(/\D/g, ""))) {
+      throw new HttpsError("invalid-argument", "Confira o telefone com DDD.");
+    }
+    return result;
+  };
+  const birthDate = text(data.birthDate, "nascimento", 10);
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(birthDate);
+  if (match === null) {
+    throw new HttpsError("invalid-argument", "Nascimento inválido.");
+  }
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const birth = new Date(Date.UTC(year, month - 1, day));
+  if (year < 1900 || birth.getUTCFullYear() !== year ||
+      birth.getUTCMonth() !== month - 1 || birth.getUTCDate() !== day ||
+      birth.getTime() > Date.now()) {
+    throw new HttpsError("invalid-argument", "Nascimento inválido.");
+  }
+  // Use the academy's local date for the age boundary.
+  const todayParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo", year: "numeric",
+    month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const todayPart = (type: string): number => Number(
+    todayParts.find((part) => part.type === type)?.value,
+  );
+  const isAdult = (y: number, m: number, d: number): boolean => {
+    const age = todayPart("year") - y -
+      ((todayPart("month") < m ||
+        (todayPart("month") === m && todayPart("day") < d)) ? 1 : 0);
+    return age >= 18;
+  };
+  if (isAdult(year, month, day)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Este termo é destinado a alunos menores de 18 anos.",
+    );
+  }
+  const registeredBirth = timestampValue(student.birthDate);
+  if (registeredBirth !== null) {
+    const date = registeredBirth.toDate();
+    if (isAdult(date.getUTCFullYear(), date.getUTCMonth() + 1,
+      date.getUTCDate())) {
+      throw new HttpsError(
+        "failed-precondition", "O cadastro indica aluno maior de idade.",
+      );
+    }
+  }
+  if (!Array.isArray(data.pickups) || data.pickups.length > 5 ||
+      (data.additionalPickups && data.pickups.length === 0) ||
+      (!data.additionalPickups && data.pickups.length !== 0)) {
+    throw new HttpsError(
+      "invalid-argument", "Confira a lista de pessoas autorizadas (até cinco).",
+    );
+  }
+  const pickups: PickupPerson[] = data.pickups.map((raw) => {
+    const person = recordValue(raw);
+    if (Object.keys(person).some(
+      (key) => !["name", "relationship", "phone"].includes(key),
+    )) {
+      throw new HttpsError("invalid-argument", "Pessoa autorizada inválida.");
+    }
+    return {
+      name: text(person.name, "nome da pessoa autorizada", 150),
+      relationship: text(person.relationship, "vínculo", 80),
+      phone: phone(person.phone),
+    };
+  });
+  return {
+    studentFullName: requiredString(
+      student, "fullName", "O nome do aluno não foi encontrado.",
+    ),
+    birthDate,
+    guardianRelationship: text(data.guardianRelationship, "vínculo", 80),
+    guardianPhone: phone(data.guardianPhone),
+    allowUnaccompanied: data.allowUnaccompanied,
+    exitScope: data.allowUnaccompanied ?
+      "allClassDaysAfterActivity" : "notAuthorized",
+    additionalPickups: data.additionalPickups,
+    pickups,
+    notes: text(data.notes, "observações", 1000, false),
+    confirmed: true,
+  };
+}
 
 function parseHealthData(
   documentType: string,
@@ -575,6 +735,7 @@ function validatePendingDocument(
     ),
     imageChoices: null,
     healthData: null,
+    minorData: null,
     documentTitle: requiredString(
       document,
       "title",
@@ -809,10 +970,12 @@ async function createSignedPdf(
   });
 
   page.drawText(
-    context.imageChoices === null ?
-      "Declaro que li integralmente o documento, compreendi " +
+    context.minorData !== null ?
+      "Declaro que li o documento e confirmo as pessoas autorizadas," :
+      context.imageChoices === null ?
+        "Declaro que li integralmente o documento, compreendi " +
         "seu conteudo e manifesto" :
-      "Declaro que li o documento e confirmo as escolhas de autorizacao",
+        "Declaro que li o documento e confirmo as escolhas de autorizacao",
     {
       x: 48,
       y: 500,
@@ -823,10 +986,12 @@ async function createSignedPdf(
   );
 
   page.drawText(
-    context.imageChoices === null ?
-      "livremente minha concordancia por meio desta " +
+    context.minorData !== null ?
+      "a decisao sobre saida desacompanhada e as condicoes registradas." :
+      context.imageChoices === null ?
+        "livremente minha concordancia por meio desta " +
         "assinatura eletronica." :
-      "e recusa registradas abaixo por meio desta assinatura eletronica.",
+        "e recusa registradas abaixo por meio desta assinatura eletronica.",
     {
       x: 48,
       y: 484,
@@ -1046,6 +1211,75 @@ async function createSignedPdf(
       "Este registro integra o PDF e nao altera o cadastro do aluno.");
   }
 
+  if (context.minorData !== null) {
+    const data = context.minorData;
+    let minorPage = pdfDocument.addPage([595.28, 841.89]);
+    let minorY = 785;
+    let pageNumber = 1;
+    const heading = (): void => {
+      minorPage.drawText(`RETIRADA E SAIDA DO ALUNO - ${pageNumber}`, {
+        x: 48, y: 805, size: 10, font: boldFont,
+      });
+      minorPage.drawText(`Atribuicao: ${assignmentId}`, {
+        x: 48, y: 35, size: 7, font,
+      });
+    };
+    heading();
+    const writeLine = (line: string): void => {
+      if (minorY < 65) {
+        minorPage = pdfDocument.addPage([595.28, 841.89]);
+        minorY = 785;
+        pageNumber++;
+        heading();
+      }
+      minorPage.drawText(line, {x: 48, y: minorY, size: 10, font});
+      minorY -= 16;
+    };
+    const write = (value: string): void => {
+      for (const paragraph of value.replace(/\r/g, "").split("\n")) {
+        let line = "";
+        for (const char of asciiText(paragraph)) {
+          if (font.widthOfTextAtSize(line + char, 10) > 490) {
+            writeLine(line);
+            line = "";
+          }
+          line += char;
+        }
+        writeLine(line);
+      }
+      minorY -= 6;
+    };
+    write(`Documento: ${context.documentTitle}`);
+    write(`Versao: ${context.documentVersion}`);
+    write(`Aluno: ${data.studentFullName}`);
+    write(`Nascimento: ${data.birthDate}`);
+    write(`Responsavel assinante: ${context.signerName}`);
+    write(`Vinculo declarado: ${data.guardianRelationship}`);
+    write(`Telefone do responsavel: ${data.guardianPhone}`);
+    write(`Data e hora: ${signedDate}`);
+    write(data.allowUnaccompanied ?
+      "SAIDA DESACOMPANHADA: AUTORIZADA em todos os dias em que o aluno " +
+      "tiver aula, apos o termino da atividade, observadas as condicoes " +
+      "registradas neste documento." :
+      "SAIDA DESACOMPANHADA: NAO AUTORIZADA.");
+    write("Retirada pelo responsavel assinante, observadas as restricoes " +
+      "de guarda ou retirada comunicadas a academia.");
+    if (data.pickups.length === 0) {
+      write("Nenhuma outra pessoa autorizada foi indicada.");
+    }
+    data.pickups.forEach((person, index) => {
+      write(`Pessoa autorizada ${index + 1}: ${person.name}`);
+      write(`Vinculo: ${person.relationship} | Telefone: ${person.phone}`);
+    });
+    write(`Restricoes e observacoes: ${data.notes || "Nenhuma informada"}`);
+    write("O assinante declarou ser responsavel legal pelo aluno e confirmou " +
+      "as pessoas indicadas, a decisao sobre saida desacompanhada e as " +
+      "condicoes informadas.");
+    write("Revogacoes e alteracoes devem ser comunicadas pelos canais " +
+      "oficiais e confirmadas antes da saida a que se referem. " +
+      "Este registro integra o PDF e nao altera automaticamente o cadastro.");
+  }
+
   pdfDocument.setCreator("NexTatame");
   pdfDocument.setProducer("NexTatame");
   pdfDocument.setModificationDate(signedAt.toDate());
@@ -1241,6 +1475,12 @@ export const signLegalDocument = onCall(
             alreadySigned: false,
             context: {
               ...context,
+              minorData: parseMinorData(
+                context.documentType,
+                data.minorData,
+                access.student,
+                context.signerRole,
+              ),
               healthData: parseHealthData(
                 context.documentType,
                 data.healthData,
@@ -1530,8 +1770,9 @@ export const signLegalDocument = onCall(
               signerName: context.signerName,
               signerEmail,
               signerRole: context.signerRole,
-              acceptanceText: context.imageChoices === null ?
-                acceptanceText : imageAcceptanceText,
+              acceptanceText: context.minorData !== null ?
+                minorAcceptanceText : context.imageChoices === null ?
+                  acceptanceText : imageAcceptanceText,
               ...(context.imageChoices === null ? {} : {
                 imageChoices: context.imageChoices,
                 imageChoicesVersion: 1,
@@ -1540,6 +1781,10 @@ export const signLegalDocument = onCall(
                 healthData: context.healthData,
                 healthDataVersion: 1,
                 healthConsentText,
+              }),
+              ...(context.minorData === null ? {} : {
+                minorData: context.minorData,
+                minorDataVersion: 1,
               }),
               accepted: true,
               signatureStoragePath,
