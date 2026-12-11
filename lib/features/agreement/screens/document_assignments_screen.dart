@@ -1,3 +1,4 @@
+import 'enrollment_assignment_form_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -248,6 +249,31 @@ class _DocumentAssignmentsScreenState extends State<DocumentAssignmentsScreen> {
       }
     }
 
+    final enrollmentInputs = <String, Map<String, dynamic>>{};
+    if (document.type == LegalDocumentType.enrollmentContract) {
+      for (final student in selectedStudents) {
+        final member = data.membersById[selectedSignerIds[student.id]]!;
+        final result = await Navigator.push<Map<String, dynamic>>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => EnrollmentAssignmentFormScreen(
+              student: student,
+              signerName: member.displayName,
+              guardian:
+                  _planForStudent(student, data).role ==
+                  DocumentSignerRole.guardian,
+            ),
+          ),
+        );
+        if (!mounted || result == null) {
+          return;
+        }
+        enrollmentInputs[student.id] = result;
+      }
+    }
+    if (!mounted) {
+      return;
+    }
     setState(() {
       isSaving = true;
     });
@@ -292,6 +318,7 @@ class _DocumentAssignmentsScreenState extends State<DocumentAssignmentsScreen> {
           signedAt: null,
           expiresAt: document.expiresAt,
           assignedBy: currentUser.id,
+          enrollmentData: enrollmentInputs[student.id],
         );
 
         await repository.saveAssignment(assignment: assignment);

@@ -14,6 +14,8 @@ class DocumentAssignment {
   final DateTime? signedAt;
   final DateTime? expiresAt;
   final String assignedBy;
+  final Map<String, dynamic>? enrollmentData;
+  final String? enrollmentDataSha256;
 
   const DocumentAssignment({
     required this.id,
@@ -29,6 +31,8 @@ class DocumentAssignment {
     required this.signedAt,
     required this.expiresAt,
     required this.assignedBy,
+    this.enrollmentData,
+    this.enrollmentDataSha256,
   });
 
   bool get isPending {

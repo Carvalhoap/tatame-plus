@@ -34,3 +34,5 @@ export {
 export {
   signLegalDocument,
 } from "./sign_legal_document";
+
+export {createEnrollmentAssignment} from "./enrollment_contract";

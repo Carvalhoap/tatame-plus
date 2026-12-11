@@ -1,3 +1,11 @@
+import {
+  appendEnrollmentPdf,
+  EnrollmentData,
+  enrollmentAcceptanceText,
+  enrollmentHash,
+  validateEnrollmentForSigning,
+} from "./enrollment_contract";
+
 import {createHash, randomUUID} from "node:crypto";
 
 import {
@@ -25,6 +33,7 @@ interface SignLegalDocumentData {
   imageChoices?: unknown;
   healthData?: unknown;
   minorData?: unknown;
+  acceptedEnrollmentSha256?: unknown;
 }
 
 interface ImageChoices {
@@ -52,6 +61,7 @@ interface MinorData {
 }
 
 interface SigningContext {
+  enrollmentData: EnrollmentData | null;
   minorData: MinorData | null;
   documentType: string;
   imageChoices: ImageChoices | null;
@@ -736,6 +746,7 @@ function validatePendingDocument(
     imageChoices: null,
     healthData: null,
     minorData: null,
+    enrollmentData: null,
     documentTitle: requiredString(
       document,
       "title",
@@ -970,12 +981,14 @@ async function createSignedPdf(
   });
 
   page.drawText(
-    context.minorData !== null ?
-      "Declaro que li o documento e confirmo as pessoas autorizadas," :
-      context.imageChoices === null ?
-        "Declaro que li integralmente o documento, compreendi " +
+    context.enrollmentData !== null ?
+      "Declaro que li o contrato e confirmo o plano, os valores, as datas," :
+      context.minorData !== null ?
+        "Declaro que li o documento e confirmo as pessoas autorizadas," :
+        context.imageChoices === null ?
+          "Declaro que li integralmente o documento, compreendi " +
         "seu conteudo e manifesto" :
-        "Declaro que li o documento e confirmo as escolhas de autorizacao",
+          "Declaro que li o documento e confirmo as escolhas de autorizacao",
     {
       x: 48,
       y: 500,
@@ -986,12 +999,14 @@ async function createSignedPdf(
   );
 
   page.drawText(
-    context.minorData !== null ?
-      "a decisao sobre saida desacompanhada e as condicoes registradas." :
-      context.imageChoices === null ?
-        "livremente minha concordancia por meio desta " +
+    context.enrollmentData !== null ?
+      "o vencimento e a forma de pagamento por esta assinatura eletronica." :
+      context.minorData !== null ?
+        "a decisao sobre saida desacompanhada e as condicoes registradas." :
+        context.imageChoices === null ?
+          "livremente minha concordancia por meio desta " +
         "assinatura eletronica." :
-        "e recusa registradas abaixo por meio desta assinatura eletronica.",
+          "e recusa registradas abaixo por meio desta assinatura eletronica.",
     {
       x: 48,
       y: 484,
@@ -1280,6 +1295,13 @@ async function createSignedPdf(
       "Este registro integra o PDF e nao altera automaticamente o cadastro.");
   }
 
+  if (context.enrollmentData !== null) {
+    await appendEnrollmentPdf(
+      pdfDocument, context.enrollmentData, assignmentId,
+      enrollmentHash(context.enrollmentData),
+    );
+  }
+
   pdfDocument.setCreator("NexTatame");
   pdfDocument.setProducer("NexTatame");
   pdfDocument.setModificationDate(signedAt.toDate());
@@ -1475,6 +1497,11 @@ export const signLegalDocument = onCall(
             alreadySigned: false,
             context: {
               ...context,
+              enrollmentData: validateEnrollmentForSigning(
+                context.documentType,
+                access.assignment,
+                data.acceptedEnrollmentSha256,
+              ),
               minorData: parseMinorData(
                 context.documentType,
                 data.minorData,
@@ -1720,6 +1747,17 @@ export const signLegalDocument = onCall(
             documentSnapshot,
           );
 
+          const currentEnrollment = validateEnrollmentForSigning(
+            currentContext.documentType,
+            access.assignment,
+            data.acceptedEnrollmentSha256,
+          );
+          if (JSON.stringify(currentEnrollment) !==
+              JSON.stringify(context.enrollmentData)) {
+            throw new HttpsError("failed-precondition",
+              "Os dados contratuais mudaram. Reabra o documento.");
+          }
+
           const unchangedFields: (keyof SigningContext)[] = [
             "documentId",
             "documentVersion",
@@ -1770,9 +1808,10 @@ export const signLegalDocument = onCall(
               signerName: context.signerName,
               signerEmail,
               signerRole: context.signerRole,
-              acceptanceText: context.minorData !== null ?
-                minorAcceptanceText : context.imageChoices === null ?
-                  acceptanceText : imageAcceptanceText,
+              acceptanceText: context.enrollmentData !== null ?
+                enrollmentAcceptanceText : context.minorData !== null ?
+                  minorAcceptanceText : context.imageChoices === null ?
+                    acceptanceText : imageAcceptanceText,
               ...(context.imageChoices === null ? {} : {
                 imageChoices: context.imageChoices,
                 imageChoicesVersion: 1,
@@ -1785,6 +1824,13 @@ export const signLegalDocument = onCall(
               ...(context.minorData === null ? {} : {
                 minorData: context.minorData,
                 minorDataVersion: 1,
+              }),
+              ...(context.enrollmentData === null ? {} : {
+                enrollmentData: context.enrollmentData,
+                enrollmentDataSha256: enrollmentHash(context.enrollmentData),
+                enrollmentPreparedBy: access.assignment.enrollmentPreparedBy,
+                enrollmentPreparedAt: access.assignment.enrollmentPreparedAt,
+                enrollmentDataVersion: 1,
               }),
               accepted: true,
               signatureStoragePath,

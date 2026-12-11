@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../models/document_assignment.dart';
@@ -140,6 +141,20 @@ class FirestoreDocumentRepository implements DocumentRepository {
       throw ArgumentError('Uma nova atribuição deve estar pendente.');
     }
 
+    if (assignment.enrollmentData != null) {
+      final callable = FirebaseFunctions.instanceFor(
+        region: 'southamerica-east1',
+      ).httpsCallable('createEnrollmentAssignment');
+      await callable.call<Map<String, dynamic>>({
+        'academyId': assignment.academyId,
+        'assignmentId': assignment.id,
+        'documentId': assignment.documentId,
+        'studentId': assignment.studentId,
+        'signerUserId': assignment.assignedSignerUserId,
+        'enrollmentData': assignment.enrollmentData,
+      });
+      return;
+    }
     await _assignments(
       assignment.academyId,
     ).doc(assignment.id).set(_assignmentToMap(assignment));
@@ -269,6 +284,10 @@ class FirestoreDocumentRepository implements DocumentRepository {
       signedAt: _optionalDate(data['signedAt']),
       expiresAt: _optionalDate(data['expiresAt']),
       assignedBy: _requiredString(data, 'assignedBy'),
+      enrollmentData: data['enrollmentData'] is Map
+          ? Map<String, dynamic>.from(data['enrollmentData'] as Map)
+          : null,
+      enrollmentDataSha256: data['enrollmentDataSha256'] as String?,
     );
   }
 

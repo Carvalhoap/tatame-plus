@@ -1,3 +1,4 @@
+import '../widgets/enrollment_contract_summary.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -40,6 +41,25 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
   bool submitting = false;
   Map<String, dynamic>? healthData;
   Map<String, dynamic>? minorData;
+
+  bool get isEnrollmentDocument =>
+      widget.document.type == LegalDocumentType.enrollmentContract;
+
+  bool get enrollmentComplete =>
+      !isEnrollmentDocument ||
+      (widget.assignment.enrollmentData != null &&
+          widget.assignment.enrollmentDataSha256 != null);
+
+  Widget _enrollmentSummary() {
+    final data = widget.assignment.enrollmentData;
+    if (!enrollmentComplete || data == null) {
+      return const Text(
+        'Peça à administração uma nova atribuição '
+        'com os dados contratuais antes de assinar.',
+      );
+    }
+    return EnrollmentContractSummary(data: data);
+  }
 
   bool get isMinorDocument =>
       widget.document.type == LegalDocumentType.minorResponsibility;
@@ -194,7 +214,11 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
       !isImageAuthorization ||
       (institutionalImage != null && paidAdvertisingImage != null);
 
-  String get acceptanceText => isMinorDocument
+  String get acceptanceText => isEnrollmentDocument
+      ? 'Declaro que li o contrato e confirmo o plano, os valores, '
+            'as datas, o vencimento e a forma de pagamento apresentados, '
+            'por meio desta assinatura eletrônica.'
+      : isMinorDocument
       ? 'Declaro que li o documento e confirmo as pessoas autorizadas, '
             'a decisão sobre saída desacompanhada e as condições registradas '
             'por meio desta assinatura eletrônica.'
@@ -318,6 +342,7 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
         !accepted ||
         !hasSignature ||
         !imageChoicesComplete ||
+        !enrollmentComplete ||
         (isHealthDocument && healthData == null) ||
         (isMinorDocument && minorData == null)) {
       return;
@@ -333,6 +358,8 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
           'referente a ${widget.assignment.studentName}. '
           '${isImageAuthorization ? '\n\nPublicações institucionais: ${institutionalImage == true ? "AUTORIZO" : "NÃO AUTORIZO"}.\nAnúncios pagos: ${paidAdvertisingImage == true ? "AUTORIZO" : "NÃO AUTORIZO"}.\n\n' : ''}'
           '${isMinorDocument ? '\nSaída desacompanhada: ${minorData?['allowUnaccompanied'] == true ? "AUTORIZADA após a aula em todos os dias de aula" : "NÃO AUTORIZADA"}.\nConfira as pessoas e condições no resumo antes de confirmar.\n' : ''}'
+          '${isEnrollmentDocument ? '\nConfira o plano, valores e datas '
+                    'no resumo da contratação antes de confirmar.\n' : ''}'
           'Deseja confirmar?',
         ),
         actions: [
@@ -370,6 +397,8 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
         'academyId': widget.assignment.academyId,
         'assignmentId': widget.assignment.id,
         'accepted': true,
+        if (isEnrollmentDocument)
+          'acceptedEnrollmentSha256': widget.assignment.enrollmentDataSha256,
         'signaturePngBase64': base64Encode(png),
         if (isHealthDocument) 'healthData': healthData!,
         if (isMinorDocument) 'minorData': minorData!,
@@ -501,6 +530,7 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
                   ),
                   const SizedBox(height: 12),
                   if (isImageAuthorization) _imageChoices(),
+                  if (isEnrollmentDocument) _enrollmentSummary(),
                   if (isHealthDocument) _healthSummary(),
                   if (isMinorDocument) _minorSummary(),
                   CheckboxListTile(
@@ -532,6 +562,7 @@ class _DocumentSigningScreenState extends State<DocumentSigningScreen> {
                             hasSignature &&
                             !submitting &&
                             imageChoicesComplete &&
+                            enrollmentComplete &&
                             (!isHealthDocument || healthData != null) &&
                             (!isMinorDocument || minorData != null)
                         ? _submit
