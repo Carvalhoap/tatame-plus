@@ -1,3 +1,5 @@
+import '../../../core/enums/user_role.dart';
+import 'annual_attendance_report_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -331,6 +333,25 @@ class _AttendanceReportsScreenState extends State<AttendanceReportsScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Relatório de presenças'),
+        actions: [
+          if (context.read<SessionService>().currentUser?.hasRole(
+                    UserRole.admin,
+                  ) ==
+                  true ||
+              context.read<SessionService>().currentUser?.hasRole(
+                    UserRole.partner,
+                  ) ==
+                  true)
+            IconButton(
+              tooltip: 'Ranking anual',
+              icon: const Icon(Icons.emoji_events_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const AnnualAttendanceReportScreen(),
+                ),
+              ),
+            ),
+        ],
         backgroundColor: AppColors.background,
         foregroundColor: AppColors.brandPrimary,
         elevation: 0,

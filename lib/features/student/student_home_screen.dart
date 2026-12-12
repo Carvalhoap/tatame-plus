@@ -1,3 +1,4 @@
+import 'widgets/annual_attendance_flag.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -886,6 +887,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            AnnualAttendanceFlag(
+              academyId: student.academyId,
+              studentId: student.id,
+            ),
             Text(
               '$_timeGreeting, ${student.fullName} 👋',
               style: const TextStyle(

@@ -36,3 +36,7 @@ export {
 } from "./sign_legal_document";
 
 export {createEnrollmentAssignment} from "./enrollment_contract";
+
+export {getAnnualAttendanceRank} from "./annual_attendance_rank";
+
+export {getAnnualAttendanceReport} from "./annual_attendance_report";
