@@ -1,17 +1,36 @@
-# tatame_plus
+# Tatame Plus
 
-A new Flutter project.
+Plataforma de gestão para academias de artes marciais, construída em **Flutter/Dart** com **Firebase**.
 
-## Getting Started
+> Projeto de portfólio de gestão de academia de jiu-jítsu: alunos, professores, presença, graduação e planos em um só lugar.
 
-This project is a starting point for a Flutter application.
+## O que o app faz
 
-A few resources to get you started if this is your first Flutter project:
+- **Alunos e professores** — cadastro e gestão completa
+- **Presença com QR Code** — check-in nas aulas
+- **Graduação** — acompanhamento da evolução dos alunos
+- **Planos** — controle dos planos da academia
+- **Autenticação** — login seguro com Firebase Auth
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Tecnologias
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- Flutter / Dart
+- Firebase Auth, Cloud Firestore e Cloud Functions
+- Provider (gerenciamento de estado)
+
+## Sobre o projeto
+
+Mais de 20 mil linhas de código Dart em mais de 100 arquivos, desenvolvido de forma incremental a partir das necessidades de gestão de uma academia. É a prova prática do que consigo entregar: um sistema de gestão completo, com login, cadastros, regras de negócio e banco de dados na nuvem — o mesmo tipo de estrutura usado em sistemas de pedidos, estoque e controle para pequenas empresas.
+
+## Como rodar
+
+```bash
+flutter pub get
+flutter run
+```
+
+É necessário configurar um projeto Firebase próprio (`flutterfire configure`) para autenticação e banco de dados.
+
+---
+
+Desenvolvido por Alexandre Pires de Carvalho — desenvolvedor Flutter/Dart iniciante, disponível para projetos pequenos: MVP simples, nova tela/funcionalidade e correções em apps Flutter/Firebase.
