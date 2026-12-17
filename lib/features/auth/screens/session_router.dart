@@ -7,8 +7,10 @@ import '../../guardian/screens/guardian_home_screen.dart';
 import '../../student/student_home_screen.dart';
 import '../../teacher/teacher_home_screen.dart';
 import '../repository/auth_repository.dart';
+import '../models/academy_access.dart';
 import '../services/session_service.dart';
 import 'login_screen.dart';
+import 'academy_selection_screen.dart';
 import 'role_selection_screen.dart';
 
 class SessionRouter extends StatefulWidget {
@@ -26,7 +28,12 @@ class _SessionRouterState extends State<SessionRouter> {
     super.initState();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      restoreSession();
+      final session = context.read<SessionService>();
+      if (session.isAuthenticated || session.hasAccountSession) {
+        setState(() => isRestoringSession = false);
+      } else {
+        restoreSession();
+      }
     });
   }
 
@@ -38,9 +45,21 @@ class _SessionRouterState extends State<SessionRouter> {
       final user = await authRepository.restoreSession();
 
       if (mounted && user != null) {
-        sessionService.startSession(user);
+        sessionService.startSession(
+          user,
+          academies: authRepository.availableAcademies,
+        );
       }
-    } catch (_) {}
+    } on AcademySelectionRequired catch (choice) {
+      if (mounted) {
+        sessionService.requireAcademySelection(choice.academies);
+      }
+    } catch (_) {
+      // Keep an unavailable connection out of an academy context.
+      if (mounted) {
+        sessionService.endSession();
+      }
+    }
 
     if (mounted) {
       setState(() {
@@ -57,6 +76,10 @@ class _SessionRouterState extends State<SessionRouter> {
 
     return Consumer<SessionService>(
       builder: (context, session, _) {
+        if (session.hasAccountSession && session.selectedAcademyId == null) {
+          return const AcademySelectionScreen();
+        }
+
         if (!session.isAuthenticated) {
           return const LoginScreen();
         }

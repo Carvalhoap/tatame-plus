@@ -60,7 +60,7 @@ class AppDrawer extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    user.email,
+                    '${session.selectedAcademyName}\n${user.email}',
                     style: const TextStyle(color: Colors.white70, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
@@ -160,6 +160,21 @@ class AppDrawer extends StatelessWidget {
                       },
                     ),
 
+                  if (session.academies.length > 1)
+                    ListTile(
+                      leading: const Icon(Icons.swap_horiz),
+                      title: const Text('Trocar academia'),
+                      onTap: () {
+                        final repository = context.read<AuthRepository>();
+                        Navigator.of(
+                          context,
+                        ).popUntil((route) => route.isFirst);
+                        repository.selectAcademy(null);
+                        session.requireAcademySelection(
+                          repository.availableAcademies,
+                        );
+                      },
+                    ),
                   ListTile(
                     leading: const Icon(
                       Icons.password_outlined,

@@ -142,6 +142,11 @@ export const createRegistrationInvite = onCall(
 
     const batch = firestore.batch();
 
+    batch.create(
+      firestore.collection("registrationInviteLookup").doc(invitationHash),
+      {academyId},
+    );
+
     batch.create(inviteReference, {
       academyId,
       status: "available",

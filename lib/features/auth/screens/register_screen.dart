@@ -163,7 +163,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     const SizedBox(height: 8),
                     const Text(
                       'Use o convite da academia. Após o cadastro, '
-                      'aguarde a aprovação.',
+                      'aguarde a aprovação. Se já possui conta em outra academia, '
+                      'use o mesmo e-mail e a mesma senha.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.grey),
                     ),

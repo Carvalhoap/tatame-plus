@@ -198,17 +198,40 @@ export const updateAcademyUser = onCall(
     const before = memberSnapshot.data() ?? {};
 
     try {
-      await auth.updateUser(
-        userId,
-        {
-          displayName,
-          disabled: !isActive,
-        },
-      );
-
-      const userReference = firestore
-        .collection("users")
-        .doc(userId);
+      // Legacy inactive accounts were disabled globally. Enable only an
+      // unshared legacy account; never disable global Auth from an academy.
+      const account = await auth.getUser(userId);
+      if (isActive && account.disabled) {
+        const profile = await firestore.collection("users").doc(userId).get();
+        const indexed = await firestore.collectionGroup("members")
+          .where("userId", "==", userId).limit(201).get();
+        if (indexed.size > 200) {
+          throw new HttpsError("resource-exhausted", "Muitos vínculos.");
+        }
+        const legacy = await Promise.all(
+          ["gracie-barra-neves", "iaaf"].filter((id) => id !== academyId)
+            .map((id) => firestore.collection("academies").doc(id)
+              .collection("members").doc(userId).get()),
+        );
+        const others = [
+          ...indexed.docs.filter((doc) =>
+            doc.ref.path !== memberReference.path),
+          ...legacy,
+        ];
+        const profileData = profile.data() ?? {};
+        const linkedAcademies = Array.isArray(profileData.academyIds) ?
+          profileData.academyIds : [];
+        if (profileData.isActive !== false ||
+            linkedAcademies.some((id) => id !== academyId) ||
+            (profileData.academyId && profileData.academyId !== academyId) ||
+            others.some((member) => member.exists)) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Conta bloqueada globalmente. Contate o suporte.",
+          );
+        }
+        await auth.updateUser(userId, {disabled: false});
+      }
 
       const auditReference = firestore
         .collection("academies")
@@ -217,17 +240,6 @@ export const updateAcademyUser = onCall(
         .doc();
 
       const batch = firestore.batch();
-
-      batch.set(
-        userReference,
-        {
-          displayName,
-          isActive,
-          registrationStatus: "approved",
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        {merge: true},
-      );
 
       batch.set(
         memberReference,

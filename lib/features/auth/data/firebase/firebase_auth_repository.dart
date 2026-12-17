@@ -4,9 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../../core/enums/user_role.dart';
 import '../../models/tatame_user.dart';
+import '../../models/academy_access.dart';
 import '../../repository/auth_repository.dart';
 
-class FirebaseAuthRepository implements AuthRepository {
+class FirebaseAuthRepository extends AuthRepository {
   final FirebaseAuth firebaseAuth;
   final FirebaseFirestore firestore;
   final FirebaseFunctions functions;
@@ -26,6 +27,8 @@ class FirebaseAuthRepository implements AuthRepository {
     required String email,
     required String password,
   }) async {
+    selectAcademy(null);
+    setAvailableAcademies(const []);
     final credential = await firebaseAuth.signInWithEmailAndPassword(
       email: email.trim(),
       password: password,
@@ -37,7 +40,7 @@ class FirebaseAuthRepository implements AuthRepository {
       return null;
     }
 
-    return _loadTatameUser(firebaseUser.uid);
+    return _resolveAccount(firebaseUser.uid);
   }
 
   @override
@@ -48,12 +51,35 @@ class FirebaseAuthRepository implements AuthRepository {
       return null;
     }
 
-    try {
-      return await _loadTatameUser(firebaseUser.uid);
-    } catch (_) {
-      await firebaseAuth.signOut();
-      return null;
+    await firebaseUser.getIdToken(true);
+    return _resolveAccount(firebaseUser.uid);
+  }
+
+  Future<TatameUser?> _resolveAccount(String uid) async {
+    final response = await functions.httpsCallable('getMyAcademies').call();
+    final data = Map<String, dynamic>.from(response.data as Map);
+    final academies = (data['academies'] as List).map((entry) {
+      final item = Map<String, dynamic>.from(entry as Map);
+      return AcademyAccess(
+        id: item['id'] as String,
+        name: item['name'] as String,
+      );
+    }).toList();
+    setAvailableAcademies(academies);
+    if (academies.isEmpty) {
+      await logout();
+      throw StateError(
+        'Nenhum vínculo ativo encontrado. '
+        'Se você solicitou cadastro, aguarde a aprovação da academia.',
+      );
     }
+    if (selectedAcademyId == null && academies.length == 1) {
+      selectAcademy(academies.single.id);
+    }
+    if (selectedAcademyId == null) {
+      throw AcademySelectionRequired(academies);
+    }
+    return _loadTatameUser(uid);
   }
 
   Future<TatameUser?> _loadTatameUser(String uid) async {
@@ -75,22 +101,9 @@ class FirebaseAuthRepository implements AuthRepository {
       throw StateError('Não foi possível carregar os dados deste usuário.');
     }
 
-    if (userData['isActive'] != true) {
-      await firebaseAuth.signOut();
-
-      if (userData['registrationStatus'] == 'pending') {
-        throw StateError('Seu cadastro está aguardando aprovação da academia.');
-      }
-
-      throw StateError('Este usuário não está ativo no NexTatame.');
-    }
-
-    final academyId = await _findUserAcademy(uid);
-
+    final academyId = selectedAcademyId;
     if (academyId == null) {
-      await firebaseAuth.signOut();
-
-      throw StateError('Este usuário não está vinculado a nenhuma academia.');
+      throw StateError('Escolha uma academia vinculada à conta.');
     }
 
     final memberSnapshot = await firestore
@@ -108,7 +121,8 @@ class FirebaseAuthRepository implements AuthRepository {
       await firebaseAuth.signOut();
 
       throw StateError(
-        'O vínculo deste usuário com a academia não está ativo.',
+        'Você não possui vínculo ativo com a academia selecionada. '
+        'Cadastros pendentes precisam de aprovação da gestão.',
       );
     }
 
@@ -123,49 +137,15 @@ class FirebaseAuthRepository implements AuthRepository {
     return TatameUser(
       id: uid,
       academyId: academyId,
-      name: userData['displayName'] as String? ?? 'Usuário',
-      email: userData['email'] as String? ?? '',
+      name:
+          memberData['displayName'] as String? ??
+          userData['displayName'] as String? ??
+          'Usuário',
+      email:
+          memberData['email'] as String? ?? userData['email'] as String? ?? '',
       roles: roles,
       isActive: true,
     );
-  }
-
-  Future<String?> _findUserAcademy(String uid) async {
-    final userSnapshot = await firestore.collection('users').doc(uid).get();
-
-    final registeredAcademyId =
-        (userSnapshot.data()?['academyId'] as String? ?? '').trim();
-
-    if (registeredAcademyId.isNotEmpty) {
-      final registeredMember = await firestore
-          .collection('academies')
-          .doc(registeredAcademyId)
-          .collection('members')
-          .doc(uid)
-          .get();
-
-      if (registeredMember.exists) {
-        return registeredAcademyId;
-      }
-    }
-
-    // Compatibilidade com usuários antigos ainda sem academyId em /users.
-    const legacyAcademies = ['gracie-barra-neves'];
-
-    for (final academyId in legacyAcademies) {
-      final memberSnapshot = await firestore
-          .collection('academies')
-          .doc(academyId)
-          .collection('members')
-          .doc(uid)
-          .get();
-
-      if (memberSnapshot.exists) {
-        return academyId;
-      }
-    }
-
-    return null;
   }
 
   List<UserRole> _parseRoles(dynamic rawRoles) {
@@ -195,6 +175,25 @@ class FirebaseAuthRepository implements AuthRepository {
     final callable = functions.httpsCallable('selfRegisterUser');
 
     try {
+      // An existing account must prove its password before requesting a new link.
+      await firebaseAuth.signOut();
+      try {
+        await firebaseAuth.signInWithEmailAndPassword(
+          email: email.trim().toLowerCase(),
+          password: password,
+        );
+      } on FirebaseAuthException catch (error) {
+        if (!const [
+          'user-not-found',
+          'wrong-password',
+          'invalid-credential',
+          'invalid-login-credentials',
+        ].contains(error.code)) {
+          throw RegistrationException(
+            'Não foi possível autenticar o cadastro.',
+          );
+        }
+      }
       await callable.call<Map<String, dynamic>>({
         'invitationCode': invitationCode.trim(),
         'displayName': displayName.trim(),
@@ -235,6 +234,8 @@ class FirebaseAuthRepository implements AuthRepository {
             error.message ?? 'Não foi possível solicitar o cadastro.',
           );
       }
+    } finally {
+      await logout();
     }
   }
 
@@ -348,6 +349,8 @@ class FirebaseAuthRepository implements AuthRepository {
 
   @override
   Future<void> logout() async {
+    selectAcademy(null);
+    setAvailableAcademies(const []);
     await firebaseAuth.signOut();
   }
 }

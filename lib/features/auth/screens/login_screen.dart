@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/nex_tatame_wordmark.dart';
 import '../repository/auth_repository.dart';
+import '../models/academy_access.dart';
 import '../services/session_service.dart';
 import 'forgot_password_screen.dart';
 import 'register_screen.dart';
@@ -50,11 +51,18 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      sessionService.startSession(user);
+      sessionService.startSession(
+        user,
+        academies: authRepository.availableAcademies,
+      );
 
       setState(() {
         isLoading = false;
       });
+    } on AcademySelectionRequired catch (choice) {
+      if (mounted) {
+        sessionService.requireAcademySelection(choice.academies);
+      }
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
 
@@ -140,6 +148,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const NexTatameWordmark(height: 96),
+                  const SizedBox(height: 16),
                   const SizedBox(height: 10),
                   const Text(
                     'Sua academia. Sua evolução.',

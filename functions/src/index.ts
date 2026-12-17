@@ -40,3 +40,5 @@ export {createEnrollmentAssignment} from "./enrollment_contract";
 export {getAnnualAttendanceRank} from "./annual_attendance_rank";
 
 export {getAnnualAttendanceReport} from "./annual_attendance_report";
+
+export {getMyAcademies} from "./get_my_academies";

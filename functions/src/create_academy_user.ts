@@ -334,7 +334,7 @@ export const createAcademyUser = onCall(
           displayName,
           email,
           password,
-          disabled: !isActive,
+          disabled: false,
           emailVerified: false,
         });
 
@@ -361,6 +361,8 @@ export const createAcademyUser = onCall(
       batch.create(
         userReference,
         {
+          academyId,
+          academyIds: [academyId],
           displayName,
           email,
           phone,
@@ -551,20 +553,25 @@ export const syncAcademyMemberProfiles = onCall(
         continue;
       }
 
+      const memberData = memberDocument.data();
       await memberDocument.ref.set(
         {
           userId: uid,
           displayName:
+            memberData.displayName ??
             userData.displayName ??
             "Usuário sem nome",
           email:
+            memberData.email ??
             userData.email ?? "",
           phone:
+            memberData.phone ??
             userData.phone ?? null,
           photoUrl:
+            memberData.photoUrl ??
             userData.photoUrl ?? null,
           isActive:
-            userData.isActive === true,
+            memberData.status === "active",
           updatedAt:
             FieldValue.serverTimestamp(),
         },

@@ -11,9 +11,39 @@ import {
   onCall,
 } from "firebase-functions/v2/https";
 
-const academyId = "gracie-barra-neves";
+async function invitationAcademy(
+  codeHash: string,
+  requested: unknown,
+): Promise<string> {
+  const db = getFirestore();
+  const route = await db.collection("registrationInviteLookup")
+    .doc(codeHash).get();
+  let academyId: unknown = route.data()?.academyId;
+  if (!route.exists) {
+    // Invitations issued before the lookup index use legacy locations.
+    const legacy = await Promise.all(
+      ["gracie-barra-neves", "iaaf"].map(async (id) => {
+        const invite = await db.collection("academies").doc(id)
+          .collection("registrationInvites").doc(codeHash).get();
+        return invite.exists ? id : null;
+      }),
+    );
+    const candidates = legacy.filter((id) => id !== null);
+    if (candidates.length !== 1) {
+      throw invalidInvitationError();
+    }
+    academyId = candidates[0];
+  }
+  if (typeof academyId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,100}$/.test(academyId) ||
+      (requested !== undefined && requested !== academyId)) {
+    throw invalidInvitationError();
+  }
+  return academyId;
+}
 
 interface SelfRegisterUserData {
+  academyId?: unknown;
   invitationCode?: unknown;
   displayName?: unknown;
   email?: unknown;
@@ -71,6 +101,7 @@ function invitationHash(
 }
 
 function assertInvitationAvailable(
+  academyId: string,
   exists: boolean,
   data: Record<string, unknown> | undefined,
 ): void {
@@ -249,6 +280,7 @@ export const selfRegisterUser = onCall(
       normalizedInvitationCode,
     );
 
+    const academyId = await invitationAcademy(codeHash, data.academyId);
     const auth = getAuth();
     const firestore = getFirestore();
 
@@ -259,25 +291,32 @@ export const selfRegisterUser = onCall(
       .doc(codeHash);
 
     let createdUid: string | null = null;
+    let createdAuth = false;
 
     try {
       const initialInviteSnapshot =
         await inviteReference.get();
 
       assertInvitationAvailable(
+        academyId,
         initialInviteSnapshot.exists,
         initialInviteSnapshot.data(),
       );
 
-      const userRecord = await auth.createUser({
-        displayName,
-        email,
-        password,
-        disabled: false,
-        emailVerified: false,
-      });
-
-      createdUid = userRecord.uid;
+      if (request.auth) {
+        const existingUser = await auth.getUser(request.auth.uid);
+        if (existingUser.disabled ||
+            existingUser.email?.toLowerCase() !== email) {
+          throw new HttpsError("permission-denied", "Conta não corresponde.");
+        }
+        createdUid = existingUser.uid;
+      } else {
+        const userRecord = await auth.createUser({
+          displayName, email, password, disabled: false, emailVerified: false,
+        });
+        createdUid = userRecord.uid;
+        createdAuth = true;
+      }
 
       const userReference = firestore
         .collection("users")
@@ -301,20 +340,33 @@ export const selfRegisterUser = onCall(
             await transaction.get(inviteReference);
 
           assertInvitationAvailable(
+            academyId,
             inviteSnapshot.exists,
             inviteSnapshot.data(),
           );
 
-          transaction.create(userReference, {
-            displayName,
-            email,
-            phone,
-            photoUrl: null,
-            isActive: false,
-            registrationStatus: "pending",
-            createdAt: FieldValue.serverTimestamp(),
-            updatedAt: FieldValue.serverTimestamp(),
-          });
+          const existingMember = await transaction.get(memberReference);
+          const existingProfile = await transaction.get(userReference);
+          if (existingMember.exists) {
+            throw new HttpsError(
+              "already-exists", "Já há vínculo nesta academia.",
+            );
+          }
+          if (!createdAuth && !existingProfile.exists) {
+            throw new HttpsError("failed-precondition", "Cadastro incompleto.");
+          }
+          if (createdAuth) {
+            transaction.create(userReference, {
+              academyId, academyIds: [academyId], displayName, email, phone,
+              photoUrl: null, isActive: false, registrationStatus: "pending",
+              createdAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          } else {
+            transaction.update(userReference, {
+              academyIds: FieldValue.arrayUnion(academyId),
+            });
+          }
 
           transaction.create(memberReference, {
             userId: createdUid,
@@ -386,7 +438,7 @@ export const selfRegisterUser = onCall(
         },
       );
 
-      if (createdUid !== null) {
+      if (createdAuth && createdUid !== null) {
         try {
           await auth.deleteUser(createdUid);
         } catch (rollbackError) {

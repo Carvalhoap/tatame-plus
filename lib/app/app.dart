@@ -62,95 +62,101 @@ class TatamePlusApp extends StatelessWidget {
         Provider<AuthRepository>(create: (_) => FirebaseAuthRepository()),
 
         ChangeNotifierProvider(create: (_) => SessionService()),
-
-        Provider<UserRepository>(create: (_) => FirestoreUserRepository()),
-
-        Provider<AcademyRepository>(
-          create: (_) => FirestoreAcademyRepository(),
-        ),
-
-        Provider<ClassroomRepository>(
-          create: (_) => FirestoreClassroomRepository(),
-        ),
-
-        Provider<GraduationProgramRepository>(
-          create: (_) => FirestoreGraduationProgramRepository(),
-        ),
-
-        Provider<StudentGraduationProgressRepository>(
-          create: (_) => FirestoreStudentGraduationProgressRepository(),
-        ),
-
-        Provider<StudentGraduationEvaluationRepository>(
-          create: (_) => FirestoreStudentGraduationEvaluationRepository(),
-        ),
-
-        Provider<StudentGraduationHistoryRepository>(
-          create: (_) => FirestoreStudentGraduationHistoryRepository(),
-        ),
-
-        Provider<TrainingTypeRepository>(
-          create: (_) => FirestoreTrainingTypeRepository(),
-        ),
-
-        Provider<ClassOccurrenceRepository>(
-          create: (_) => FirestoreClassOccurrenceRepository(),
-        ),
-
-        Provider<StudentRepository>(
-          create: (_) => FirestoreStudentRepository(),
-        ),
-
-        Provider<AttendanceRepository>(
-          create: (_) => FirestoreAttendanceRepository(),
-        ),
-
-        Provider<DocumentStorageRepository>(
-          create: (_) => FirebaseDocumentStorageRepository(),
-        ),
-        Provider<DocumentRepository>(
-          create: (_) => FirestoreDocumentRepository(),
-        ),
-        Provider<FinanceRepository>(
-          create: (_) => FirestoreFinanceRepository(),
-        ),
-
-        ChangeNotifierProvider<CheckInSessionRepository>(
-          create: (_) => FirestoreCheckInSessionRepository(),
-        ),
-
-        ChangeNotifierProxyProvider<
-          CheckInSessionRepository,
-          TeacherCheckInController
-        >(
-          create: (context) => TeacherCheckInController(
-            repository: context.read<CheckInSessionRepository>(),
-          ),
-          update: (_, repository, controller) {
-            return controller ??
-                TeacherCheckInController(repository: repository);
-          },
-        ),
       ],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: isDevelopment ? 'NexTatame Desenvolvimento' : 'NexTatame',
-        theme: AppTheme.light,
-        builder: (context, child) {
-          final content = child ?? const SizedBox.shrink();
+      child: Consumer<SessionService>(
+        builder: (context, session, _) => MultiProvider(
+          key: ValueKey(session.selectedAcademyId),
+          providers: [
+            Provider<UserRepository>(create: (_) => FirestoreUserRepository()),
 
-          if (!isDevelopment) {
-            return content;
-          }
+            Provider<AcademyRepository>(
+              create: (_) => FirestoreAcademyRepository(),
+            ),
 
-          return Banner(
-            message: 'DESENVOLVIMENTO',
-            location: BannerLocation.topEnd,
-            color: Colors.orange,
-            child: content,
-          );
-        },
-        home: const SessionRouter(),
+            Provider<ClassroomRepository>(
+              create: (_) => FirestoreClassroomRepository(),
+            ),
+
+            Provider<GraduationProgramRepository>(
+              create: (_) => FirestoreGraduationProgramRepository(),
+            ),
+
+            Provider<StudentGraduationProgressRepository>(
+              create: (_) => FirestoreStudentGraduationProgressRepository(),
+            ),
+
+            Provider<StudentGraduationEvaluationRepository>(
+              create: (_) => FirestoreStudentGraduationEvaluationRepository(),
+            ),
+
+            Provider<StudentGraduationHistoryRepository>(
+              create: (_) => FirestoreStudentGraduationHistoryRepository(),
+            ),
+
+            Provider<TrainingTypeRepository>(
+              create: (_) => FirestoreTrainingTypeRepository(),
+            ),
+
+            Provider<ClassOccurrenceRepository>(
+              create: (_) => FirestoreClassOccurrenceRepository(),
+            ),
+
+            Provider<StudentRepository>(
+              create: (_) => FirestoreStudentRepository(),
+            ),
+
+            Provider<AttendanceRepository>(
+              create: (_) => FirestoreAttendanceRepository(),
+            ),
+
+            Provider<DocumentStorageRepository>(
+              create: (_) => FirebaseDocumentStorageRepository(),
+            ),
+            Provider<DocumentRepository>(
+              create: (_) => FirestoreDocumentRepository(),
+            ),
+            Provider<FinanceRepository>(
+              create: (_) => FirestoreFinanceRepository(),
+            ),
+
+            ChangeNotifierProvider<CheckInSessionRepository>(
+              create: (_) => FirestoreCheckInSessionRepository(),
+            ),
+
+            ChangeNotifierProxyProvider<
+              CheckInSessionRepository,
+              TeacherCheckInController
+            >(
+              create: (context) => TeacherCheckInController(
+                repository: context.read<CheckInSessionRepository>(),
+              ),
+              update: (_, repository, controller) {
+                return controller ??
+                    TeacherCheckInController(repository: repository);
+              },
+            ),
+          ],
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            title: isDevelopment ? 'NexTatame Desenvolvimento' : 'NexTatame',
+            theme: AppTheme.light,
+            builder: (context, child) {
+              final content = child ?? const SizedBox.shrink();
+
+              if (!isDevelopment) {
+                return content;
+              }
+
+              return Banner(
+                message: 'DESENVOLVIMENTO',
+                location: BannerLocation.topEnd,
+                color: Colors.orange,
+                child: content,
+              );
+            },
+            home: const SessionRouter(),
+          ),
+        ),
       ),
     );
   }

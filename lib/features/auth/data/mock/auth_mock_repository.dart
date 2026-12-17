@@ -1,8 +1,9 @@
 import '../../../../core/enums/user_role.dart';
 import '../../models/tatame_user.dart';
+import '../../models/academy_access.dart';
 import '../../repository/auth_repository.dart';
 
-class AuthMockRepository implements AuthRepository {
+class AuthMockRepository extends AuthRepository {
   TatameUser? _currentUser;
 
   @override
@@ -16,9 +17,13 @@ class AuthMockRepository implements AuthRepository {
       return null;
     }
 
+    setAvailableAcademies(const [
+      AcademyAccess(id: 'mock-academy', name: 'Academia de teste'),
+    ]);
+    selectAcademy('mock-academy');
     _currentUser = TatameUser(
       id: 'mock-admin',
-      academyId: 'gracie-barra-neves',
+      academyId: selectedAcademyId!,
       name: 'Administrador',
       email: email,
       isActive: true,
@@ -78,5 +83,7 @@ class AuthMockRepository implements AuthRepository {
   @override
   Future<void> logout() async {
     _currentUser = null;
+    selectAcademy(null);
+    setAvailableAcademies(const []);
   }
 }
